@@ -1,0 +1,17 @@
+raw_name,source_url,reason
+raw_002.jpg,"https://commons.wikimedia.org/wiki/File:December_2,_2012_-_Sea_of_tanks,_collected_following_EPA%27s_curbside_Hazardous_Waste_pickup_days_(8250066515).jpg","too dense, 425 tanks"
+raw_005.jpg,https://commons.wikimedia.org/wiki/File:Camion_de_gaz.jpg,"too dense, many cylinders kind a hidden"
+raw_004.jpg,https://commons.wikimedia.org/wiki/File:Auto_to_transport_Gas_cans.jpg,"too dense, cylinders hidden behind truck rails"
+raw_010.jpg,https://commons.wikimedia.org/wiki/File:Line_of_gas_cylinder_1.jpg,"same scene as raw_011, less clear"
+raw_013.jpg,https://commons.wikimedia.org/wiki/File:Transport_Senegal_Charrette.jpg,cylinders too small and not separable
+raw_014.jpg,https://commons.wikimedia.org/wiki/File:Transport_Senegal_Camion.jpg,"too dense, stacked"
+raw_017.jpg,https://commons.wikimedia.org/wiki/File:Gas_cylinders_in_France.jpg,dense rack
+raw_023.jpg,https://commons.wikimedia.org/wiki/File:Bombonas.jpg,"cylinders behind cage bars, not separable"
+raw_028.jpg,"https://commons.wikimedia.org/wiki/File:Liebherr_SR714_welding_tractor_at_Hoofddorp_welding_gaspipes,_pic9.JPG","cylinder bundle inside a frame, not separable"
+raw_030.jpg,https://commons.wikimedia.org/wiki/File:Toyota_Dyna_Y50_005.JPG,no cylinder visible
+raw_031.jpg,https://commons.wikimedia.org/wiki/File:A_gas_vendor.jpg,photo frame and watermark added
+raw_032.jpg,"https://commons.wikimedia.org/wiki/File:Gasoficejo_en_Mantilla,_Havano.jpg",only a painted cylinder on a wall
+raw_037.jpg,https://commons.wikimedia.org/wiki/File:Calor_Gas_Depot_on_Tolka_Quay_Road_-_geograph.org.uk_-_1746800.jpg,"fixed tanks only, very small in the frame"
+raw_038.jpg,https://commons.wikimedia.org/wiki/File:Diving_cylinders.jpg,"too dense, many cylinders mostly hidden"
+raw_040.jpg,https://commons.wikimedia.org/wiki/File:Landfill_at_Jelutong_Expressway_-_panoramio.jpg,"aerial view, no waste visible"
+,https://universe.roboflow.com/hazardouselementsdetectioncylinders/hazardous_element_detection-cyl,"102 images: screenshots, original source unknown, many cylinders unlabeled"
