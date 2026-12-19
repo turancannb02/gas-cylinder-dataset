@@ -21,6 +21,8 @@ from validate_dataset import CHECKS, validate  # noqa: E402
 with open(REPO / "manifest.csv", newline="", encoding="utf-8") as f:
     ROWS = list(csv.DictReader(f))
 POSITIVE = next(r["filename"] for r in ROWS if r["split"] == "train" and r["is_negative"] == "no")
+ROW = next(r for r in ROWS if r["filename"] == POSITIVE)
+VAL_IMAGE = next(r["filename"] for r in ROWS if r["split"] == "val")
 NEGATIVE = next(r["filename"] for r in ROWS if r["split"] == "train" and r["is_negative"] == "yes")
 
 
@@ -65,14 +67,21 @@ def remove_image_and_label(root):
     label(root).unlink()
 
 
-def add_smaller_copy(root, split):
+def edit_manifest(root, name, **values):
+    rows = [{**row, **values} if row["filename"] == name else row for row in ROWS]
+    with open(root / "manifest.csv", "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, list(ROWS[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def add_smaller_copy(root):
     """Add a resized copy of a train image, listed in the manifest as a new scene."""
     with Image.open(image(root)) as img:
-        img.resize((img.width // 2, img.height // 2)).save(image(root, "copy.jpg", split))
-    shutil.copy(label(root), label(root, "copy.jpg", split))
+        img.resize((img.width // 2, img.height // 2)).save(image(root, "copy.jpg"))
+    shutil.copy(label(root), label(root, "copy.jpg"))
     with open(root / "manifest.csv", "a", newline="", encoding="utf-8") as f:
-        csv.DictWriter(f, list(ROWS[0]), restval="").writerow(
-            {"filename": "copy.jpg", "scene_group": "copy", "is_negative": "no"})
+        csv.DictWriter(f, list(ROWS[0])).writerow({**ROW, "filename": "copy.jpg", "scene_group": "copy"})
 
 
 PLANT = {
@@ -86,13 +95,15 @@ PLANT = {
     "box_outside_image": lambda r: replace_first_line(r, "0 0.95 0.5 0.2 0.2"),
     "not_in_manifest": add_unlisted_image,
     "missing_image": remove_image_and_label,
+    "incomplete_manifest": lambda r: edit_manifest(r, POSITIVE, license=""),
+    "wrong_split": lambda r: edit_manifest(r, POSITIVE, split="val"),
     "forgotten_label": lambda r: label(r).write_text(""),
     "unexpected_box": lambda r: label(r, NEGATIVE).write_text("0 0.5 0.5 0.2 0.2\n"),
     "exif_rotation": add_rotation_tag,
     "tiny_box": lambda r: add_line(r, "0 0.5 0.5 0.005 0.005"),
     "duplicate_box": lambda r: add_line(r, label(r).read_text().splitlines()[0]),
-    "near_duplicate": lambda r: add_smaller_copy(r, "train"),
-    "split_leakage": lambda r: add_smaller_copy(r, "val"),
+    "near_duplicate": add_smaller_copy,
+    "split_leakage": lambda r: edit_manifest(r, VAL_IMAGE, scene_group=ROW["scene_group"]),
 }
 
 
@@ -114,7 +125,7 @@ def main():
             new = {issue.code for issue in find_issues(root) - known}
         working += code in new
         side_effects = ", ".join(sorted(new - {code}))
-        print(f"{'found ' if code in new else 'MISSED'}  {CHECKS[code]:8} {code:18}"
+        print(f"{'found ' if code in new else 'MISSED'}  {CHECKS[code]:8} {code:20}"
               + (f" also: {side_effects}" if side_effects else ""))
     print(f"\n{working} of {len(CHECKS)} checks work")
     return 0 if working == len(CHECKS) else 1

@@ -22,14 +22,19 @@ EXIF_ORIENTATION = 274
 EDGE_TOLERANCE = 1e-5     # label files are rounded to 6 decimals
 MODEL_INPUT = 640         # long side of the image at training time
 MIN_BOX_PX = 10           # same limit as in the labeling guideline
-DUPLICATE_IOU = 0.9
-SIMILAR_HASH_BITS = 6     # out of 64
+# Two boxes that overlap this much are probably on the same object. This is a rule of thumb:
+# real neighbours in this dataset reach 0.33. A second box on a small part of an object is missed.
+DUPLICATE_IOU = 0.6
+# Out of 64. Finds resized or slightly changed copies, but not crops, mirrored images or other angles.
+SIMILAR_HASH_BITS = 6
+MANIFEST_FIELDS = ("source_url", "author", "license", "scene_group", "is_negative")  # must not be empty
 
 CHECKS = {
     "missing_label": "ERROR", "orphan_label": "ERROR", "corrupt_image": "ERROR",
     "malformed_line": "ERROR", "unknown_class": "ERROR", "out_of_range": "ERROR",
     "non_positive_size": "ERROR", "box_outside_image": "ERROR",
     "not_in_manifest": "ERROR", "missing_image": "ERROR",
+    "incomplete_manifest": "ERROR", "wrong_split": "ERROR",
     "forgotten_label": "ERROR", "unexpected_box": "ERROR",
     "exif_rotation": "WARNING", "tiny_box": "WARNING", "duplicate_box": "WARNING",
     "near_duplicate": "WARNING", "split_leakage": "WARNING",
@@ -47,7 +52,30 @@ class Item(NamedTuple):
     split: str
     name: str
     boxes: list
+    empty_label: bool
     hash: int | None
+
+
+def read_config(path):
+    """Return (image folder per split, class ids). Stop with a clear message if the yaml is not usable."""
+    try:
+        config = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError) as error:
+        raise SystemExit(f"cannot read {path}: {error}")
+    if not isinstance(config, dict):
+        raise SystemExit(f"{path} must contain train, val and names")
+    problems = []
+    for split in ("train", "val"):
+        if "images" not in str(config.get(split)):
+            problems.append(f"'{split}' must be an image folder like images/{split}")
+    names = config.get("names")
+    class_ids = set(range(len(names))) if isinstance(names, list) else set(names) if isinstance(names, dict) else set()
+    if not class_ids or not all(isinstance(i, int) for i in class_ids):
+        problems.append("'names' must list the classes, like 0: gas_cylinder")
+    if problems:
+        raise SystemExit(f"{path} is not usable:\n  " + "\n  ".join(problems))
+    root = path.parent / (config.get("path") or "")
+    return {split: root / str(config[split]) for split in ("train", "val")}, class_ids
 
 
 def read_image(path, where, issues):
@@ -128,14 +156,20 @@ def check_similar_images(items, issues):
         for b in hashed[:i]:
             bits = (a.hash ^ b.hash).bit_count()
             if bits <= SIMILAR_HASH_BITS:
-                code = "near_duplicate" if a.split == b.split else "split_leakage"
-                issues.append(Issue(code, f"{a.split}/{a.name}",
+                issues.append(Issue("near_duplicate", f"{a.split}/{a.name}",
                                     f"looks like {b.split}/{b.name} ({bits} of 64 bits differ)"))
 
 
 def check_manifest(items, path, issues):
-    with path.open(newline="", encoding="utf-8") as f:
-        rows = {row["filename"]: row for row in csv.DictReader(f)}
+    try:
+        with path.open(newline="", encoding="utf-8") as f:
+            reader = csv.DictReader(f)
+            missing = {"filename", "split", *MANIFEST_FIELDS} - set(reader.fieldnames or [])
+            if missing:
+                raise SystemExit(f"{path} has no column: {', '.join(sorted(missing))}")
+            rows = {row["filename"]: row for row in reader}
+    except OSError as error:
+        raise SystemExit(f"cannot read {path}: {error}")
     scene_splits = defaultdict(set)
     for item in items:
         where = f"{item.split}/{item.name}"
@@ -143,10 +177,19 @@ def check_manifest(items, path, issues):
         if row is None:
             issues.append(Issue("not_in_manifest", where, "no source or licence recorded"))
             continue
-        scene_splits[row["scene_group"]].add(item.split)
+        empty = [field for field in MANIFEST_FIELDS if not (row[field] or "").strip()]
+        if empty:
+            issues.append(Issue("incomplete_manifest", where, f"empty in the manifest: {', '.join(empty)}"))
+        elif row["is_negative"] not in ("yes", "no"):
+            issues.append(Issue("incomplete_manifest", where, f"is_negative must be yes or no, got '{row['is_negative']}'"))
+        if row["split"] != item.split:
+            issues.append(Issue("wrong_split", where, f"manifest says split '{row['split']}'"))
+        if row["scene_group"]:
+            scene_splits[row["scene_group"]].add(item.split)
         # An empty label file is valid YOLO, so only the manifest can reveal a forgotten one.
-        if row["is_negative"] == "no" and not item.boxes:
-            issues.append(Issue("forgotten_label", where, "manifest says it has cylinders, but there is no valid box"))
+        # Missing files and broken lines already have their own error.
+        if row["is_negative"] == "no" and item.empty_label:
+            issues.append(Issue("forgotten_label", where, "manifest says it has cylinders, but the label file is empty"))
         if row["is_negative"] == "yes" and item.boxes:
             issues.append(Issue("unexpected_box", where, "manifest says there is no cylinder, but there are boxes"))
     for name in rows:
@@ -158,15 +201,12 @@ def check_manifest(items, path, issues):
 
 def validate(yaml_path, manifest_path=None):
     """Run all checks. Return (items, issues)."""
-    config = yaml.safe_load(yaml_path.read_text(encoding="utf-8"))
-    names = config["names"]
-    class_ids = set(names) if isinstance(names, dict) else set(range(len(names)))
-    root = yaml_path.parent / config.get("path", "")
+    image_dirs, class_ids = read_config(yaml_path)
     items, issues = [], []
 
-    for split in ("train", "val"):
-        image_dir = root / config[split]
-        label_dir = root / config[split].replace("images", "labels", 1)
+    for split, image_dir in image_dirs.items():
+        # YOLO finds the labels by replacing the last "images" in the path.
+        label_dir = Path("labels".join(str(image_dir).rsplit("images", 1)))
         for folder in (image_dir, label_dir):
             if not folder.is_dir():
                 raise SystemExit(f"folder not found: {folder}")
@@ -177,15 +217,16 @@ def validate(yaml_path, manifest_path=None):
             issues.append(Issue("orphan_label", f"{split}/{stem}.txt", "label file without an image"))
         for stem, image_path in images.items():
             size, image_hash = read_image(image_path, f"{split}/{image_path.name}", issues)
-            boxes = []
+            boxes, empty_label = [], False
             if stem not in labels:
                 issues.append(Issue("missing_label", f"{split}/{image_path.name}", "image without a label file"))
             else:
                 where = f"{split}/{stem}.txt"
                 boxes = read_boxes(labels[stem], where, class_ids, issues)
+                empty_label = not labels[stem].read_text(encoding="utf-8").strip()
                 if size:
                     check_box_sizes(boxes, size, where, issues)
-            items.append(Item(split, image_path.name, boxes, image_hash))
+            items.append(Item(split, image_path.name, boxes, empty_label, image_hash))
 
     check_similar_images(items, issues)
     if manifest_path:
@@ -204,7 +245,7 @@ def print_report(items, issues):
         found = [i for i in issues if CHECKS[i.code] == severity]
         print(f"\n{severity}S: {len(found)}")
         for issue in found:
-            print(f"  {issue.code:18} {issue.where}  {issue.message}")
+            print(f"  {issue.code:20} {issue.where}  {issue.message}")
 
 
 def main():
