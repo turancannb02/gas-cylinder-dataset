@@ -25,7 +25,7 @@ python validate_dataset.py --data dataset/dataset.yaml --manifest manifest.csv
 python tests/make_broken_dataset.py
 ```
 
-The first command checks the dataset and prints a summary. It exits with code 1 if there are errors. The second plants one mistake per check in a temporary copy and confirms that all 17 checks work.
+The first command checks the dataset and prints a summary. It exits with code 1 if there are errors. The second plants one mistake per check in a temporary copy and confirms that all 19 checks work.
 
 ## What is in here
 
@@ -60,4 +60,4 @@ All images come from Wikimedia Commons under CC0, public domain, CC BY or CC BY-
 
 ## Use of AI tools
 
-I used AI to find candidates on Commons and writing scripts. Then I looked at them one by one and decided what to keep. I dropped 15, mostly because the cylinders were too dense to box.
+I used AI to find candidates on Commons and to help write scripts. Then I looked at them one by one and decided what to keep. I dropped 15, mostly because the cylinders were too dense to box.
